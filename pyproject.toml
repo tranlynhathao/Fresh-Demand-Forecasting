@@ -25,6 +25,7 @@ dev = [
 models = [
     "chronos-forecasting>=2.2",
     "lightgbm>=4.7.0",
+    "scikit-learn>=1.10.0",
     "shap>=0.54.1",
     "timesfm[torch]>=3.0.2",
     "torch>=2.16.0",

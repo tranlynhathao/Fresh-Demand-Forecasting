@@ -206,6 +206,7 @@ dev = [
 models = [
     { name = "chronos-forecasting" },
     { name = "lightgbm" },
+    { name = "scikit-learn" },
     { name = "shap" },
     { name = "timesfm", extra = ["torch"] },
     { name = "torch" },
@@ -226,6 +227,7 @@ dev = [
 models = [
     { name = "chronos-forecasting", specifier = ">=2.2" },
     { name = "lightgbm", specifier = ">=4.7.0" },
+    { name = "scikit-learn", specifier = ">=1.10.0" },
     { name = "shap", specifier = ">=0.54.1" },
     { name = "timesfm", extras = ["torch"], specifier = ">=3.0.2" },
     { name = "torch", specifier = ">=2.16.0" },
