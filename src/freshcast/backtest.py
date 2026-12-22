@@ -23,6 +23,8 @@ from .metrics import QCOLS
 
 OFFICIAL = pd.Timestamp("2025-07-13")
 ORIGINS = [*pd.date_range("2025-05-18", "2025-07-06", freq="7D"), OFFICIAL]
+# the eight weeks before the first test origin, for choosing settings; their forecast days end on 2025-05-18
+VALIDATION = list(pd.date_range("2025-03-23", "2025-05-11", freq="7D"))
 HORIZON = 7
 
 
@@ -62,8 +64,14 @@ def model(name: str):
     return lambda ctx, fut, origin, target: m(ctx, fut, origin, HORIZON, target)
 
 
-def run(panel: pd.DataFrame, name: str, origins: list[pd.Timestamp], latent: bool = False) -> pd.DataFrame:
-    """Forecast points for one model over all origins, joined with the truth."""
+def run(
+    panel: pd.DataFrame, name: str, origins: list[pd.Timestamp], latent: bool = False, alpha: float = 1.0
+) -> pd.DataFrame:
+    """Forecast points for one model over all origins, joined with the truth.
+
+    With ``latent``, the models see sales + alpha * (recovered demand - sales): alpha 1 is the full recovery, smaller
+    values add only part of the estimated lost sales. Days with too little shelf time to recover stay missing.
+    """
     if name == "lgbm":
         from .gbm import GBM, Matrix
 
@@ -83,7 +91,7 @@ def run(panel: pd.DataFrame, name: str, origins: list[pd.Timestamp], latent: boo
         target = "sales"
         if latent:
             ctx = ctx.copy()
-            ctx["demand"] = recover(ctx, hourly_profiles(ctx))
+            ctx["demand"] = ctx["sales"] + alpha * (recover(ctx, hourly_profiles(ctx)) - ctx["sales"])
             target = "demand"
         t0 = time.perf_counter()
         pred = fn(ctx, fut, origin, target)
@@ -95,7 +103,9 @@ def run(panel: pd.DataFrame, name: str, origins: list[pd.Timestamp], latent: boo
         pts = pts.join(scale(ctx).rename("scale"), on="id")
         pts["seconds"] = secs / max(1, pts["id"].nunique())
         parts.append(pts[pts["observed"]])
-        print(f"{name}{' (latent)' if latent else ''} {origin.date()}: {pts['id'].nunique()} series, {secs:.1f}s")
+        print(
+            f"{name}{f' (latent {alpha})' if latent else ''} {origin.date()}: {pts['id'].nunique()} series, {secs:.1f}s"
+        )
     return pd.concat(parts, ignore_index=True)
 
 
@@ -106,6 +116,8 @@ def main() -> None:
     ap.add_argument("--models", nargs="+", default=["snaive", "weekday"])
     ap.add_argument("--latent", action="store_true", help="give the models recovered demand instead of sales")
     ap.add_argument("--n-series", type=int, default=0, help="a random subset of the evaluation series (0: all)")
+    ap.add_argument("--alpha", type=float, default=1.0, help="share of the recovered lost sales added (with --latent)")
+    ap.add_argument("--split", choices=["test", "validation"], default="test")
     ap.add_argument("--origins", type=int, default=len(ORIGINS), help="use the last N origins")
     a = ap.parse_args()
 
@@ -116,8 +128,9 @@ def main() -> None:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     for name in a.models:
-        pts = run(panel, name, ORIGINS[-a.origins :], latent=a.latent)
-        tag = f"{name}{'+latent' if a.latent else ''}"
+        origins = ORIGINS if a.split == "test" else VALIDATION
+        pts = run(panel, name, origins[-a.origins :], latent=a.latent, alpha=a.alpha)
+        tag = name + (("+latent" + ("" if a.alpha == 1 else f"{a.alpha:g}")) if a.latent else "")
         pts[["id", "origin", "date", "h", "y", "stockout_hours", "scale", "seconds", *QCOLS]].to_parquet(
             out / f"{tag}.parquet", index=False
         )

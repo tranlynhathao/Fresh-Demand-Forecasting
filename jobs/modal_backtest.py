@@ -19,7 +19,9 @@ GPU = "T4"
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    .uv_pip_install("chronos-forecasting>=3.0", "timesfm[torch]>=3.0.2", "lightgbm>=4.7", "scikit-learn", "pandas>=3", "pyarrow")
+    .uv_pip_install(
+        "chronos-forecasting>=3.0", "timesfm[torch]>=3.0.2", "lightgbm>=4.7", "scikit-learn", "pandas>=3", "pyarrow"
+    )
     .env({"HF_HOME": "/vol/hf", "PYTHONUNBUFFERED": "1", "PYTHONPATH": "/app/src"})
     .add_local_dir(ROOT / "src", "/app/src")
 )
