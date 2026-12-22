@@ -191,7 +191,7 @@ function drawChart(s) {
     const k = i - o - 1;
     let html = `<b>${dlong(d)}</b><br>Sales ${fmt(s.sales[i])}`;
     if (s.stockout[i] > 0) html += `<br><span class="t-out">Out of stock ${s.stockout[i]} h</span>`;
-    if (s.lost[i] > 0) html += `<br><span class="t-out">Est. lost ${fmt(s.lost[i])}</span>`;
+    if (s.lost[i] > 0) html += `<br><span class="t-out">Lost, in hindsight ${fmt(s.lost[i])}</span>`;
     if (k >= 0 && k < 7) html += `<br><span class="t-fc">Forecast ${fmt(fc[k][1])} (${fmt(fc[k][0])}–${fmt(fc[k][2])})</span>`;
     tip.innerHTML = html;
     tip.hidden = false;
@@ -297,7 +297,10 @@ function drawDay(s) {
       else runs.push([h, h + 1]);
     }
     text += `; out of stock ${runs.map(([a, b]) => `${a}:00–${b}:00`).join(", ")} (${outH.length} h, shaded)`;
-    text += s.lost[i] > 0 ? `; estimated lost sales ${fmt(s.lost[i])}, of which the recovered-demand models are given a quarter.` : "; the shelf held less than 30% of the usual day's sales, too little to estimate what was lost.";
+    const cover = pct(state.scores.method.min_cover, 0, false);
+    if (s.lost[i] > 0) text += `; estimated in hindsight, ${fmt(s.lost[i])} more would have sold. Models given recovered demand see a quarter of such estimates, made only from data before their forecast date.`;
+    else if (s.lost[i] === 0) text += "; the hours out of stock are ones that usually sell almost nothing, so the estimated loss rounds to zero.";
+    else text += `; the shelf was stocked for less than ${cover} of the usual day's sales, too little to estimate what was lost.`;
   } else text += "; in stock all day, so this is demand.";
   $("#day-desc").textContent = text;
 }
@@ -396,6 +399,16 @@ function fillFacts() {
   set("wqlci", `paired difference ${signed(d[0])}, 95% CI ${signed(d[1])} to ${signed(d[2])}`);
   const raw = ["chronos3-small", "chronos3-base", "chronos2", "timesfm2.5"].map((k) => by[k]["all days"].WQL[0]);
   set("vsnaive", pct(Math.min(...raw) / by.snaive["all days"].WQL[0] - 1, 0));
+  const rawBias = ["chronos3-small", "chronos3-base", "chronos2", "timesfm2.5"].map((k) => -by[k][st].bias[0] * 100);
+  set("lede-under", `${Math.min(...rawBias).toFixed(1)} to ${Math.max(...rawBias).toFixed(1)}%`);
+  const rec = ["chronos3-small", "timesfm2.5"];
+  set("lede-bias", `about ${Math.round(Math.max(...rec.map((k) => Math.abs(by[k + "+latent0.25"][st].bias[0] * 100))))}%`);
+  const rel = rec.map((k) => -sc.recovery[k][st].WQL[0] / by[k][st].WQL[0]);
+  set("lede-wql", `${(100 * Math.min(...rel)).toFixed(1)} to ${(100 * Math.max(...rel)).toFixed(1)}%`);
+  set("mincover", pct(sc.method.min_cover, 0, false));
+  const full = ["chronos3-base", "timesfm2.5"].map((k) => [by[k][st].bias[0], by[k + "+latent"][st].bias[0]]);
+  $("#alpha-note").textContent =
+    `Adding all of it overshoots: on in-stock days the bias of Chronos-3 base goes from ${pct(full[0][0])} to ${pct(full[0][1])}, and of TimesFM 2.5 from ${pct(full[1][0])} to ${pct(full[1][1])}.`;
 }
 
 /* ---------- start ---------- */

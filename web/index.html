@@ -29,7 +29,7 @@
 <main>
   <section class="wrap intro">
     <h1>Forecasting fresh-food demand when the shelf runs empty</h1>
-    <p class="lede">When a product sells out at three in the afternoon, the sales record says demand stopped at three. Models trained on that record learn to order too little. Across 1,000 store–product series and nine weeks, pretrained forecasters under-forecast the days the shelf stayed full by about 9%. Giving them a quarter of the sales estimated lost to stockouts cut that bias to about 1% and their probabilistic error by about 7%.</p>
+    <p class="lede">When a product sells out at three in the afternoon, the sales record says demand stopped at three. Models trained on that record learn to order too little. Across 1,000 store–product series and nine weeks, pretrained forecasters under-forecast the days the shelf stayed full by <span data-k="lede-under">8.0 to 10.5%</span>. Giving them a quarter of the sales estimated lost to stockouts cut that bias to <span data-k="lede-bias">about 1%</span> and their probabilistic error by <span data-k="lede-wql">7.4 to 7.7%</span>.</p>
     <dl class="facts" id="facts" aria-label="Headline results">
       <div><dt>Under-forecast on in-stock days</dt><dd><span data-k="bias0">−8.6%</span> <span class="arrow" aria-hidden="true">→</span> <b data-k="bias1">−0.5%</b><small>Chronos-3 small, raw sales vs recovered demand</small></dd></div>
       <div><dt>Weighted quantile loss, in-stock days</dt><dd><span data-k="wql0">0.219</span> <span class="arrow" aria-hidden="true">→</span> <b data-k="wql1">0.203</b><small data-k="wqlci">paired difference −0.016, 95% CI −0.019 to −0.013</small></dd></div>
@@ -63,7 +63,7 @@
               <span class="cap-title" id="cap-title">—</span>
               <span class="legend" aria-hidden="true">
                 <span><i class="sw sw-bar"></i>Recorded sales</span>
-                <span><i class="sw sw-lost"></i>Est. lost to stockout</span>
+                <span><i class="sw sw-lost"></i>Lost to stockout, in hindsight</span>
                 <span><i class="sw sw-out"></i>Hours out of stock</span>
                 <span><i class="sw sw-band"></i>Forecast 10–90%</span>
                 <span><i class="sw sw-med"></i>Median</span>
@@ -74,7 +74,7 @@
               <div class="tip" id="tip" hidden></div>
             </div>
             <p class="sr" id="chart-desc" aria-live="polite"></p>
-            <p class="chart-hint">On a stockout day the recorded sales are capped by what was on the shelf; the hatched part is the estimate of what was lost. Hover or use <kbd>←</kbd> <kbd>→</kbd> on the chart to read a day; the hourly view below follows.</p>
+            <p class="chart-hint">On a stockout day the recorded sales are capped by what was on the shelf; the hatched part estimates what was lost, in hindsight, from hourly profiles fitted up to 13 July. Each forecast was given only the estimates it could have made on its own Sunday. Hover or use <kbd>←</kbd> <kbd>→</kbd> on the chart to read a day; the hourly view below follows.</p>
           </figure>
           <div class="below">
             <div class="week-card" id="week-card" aria-live="polite"></div>
@@ -114,7 +114,7 @@
         <p>Chosen before the test weeks, on eight earlier weeks: the share with the lowest error on in-stock days. Both models picked a quarter.</p>
         <svg id="alpha" role="img" aria-labelledby="alpha-desc"></svg>
         <p class="sr" id="alpha-desc"></p>
-        <p class="note">Adding all of it overshoots: the bias on in-stock days flips from about −9% to +9%.</p>
+        <p class="note" id="alpha-note">Adding all of it overshoots.</p>
       </aside>
     </div>
   </section>
@@ -133,7 +133,7 @@
       </div>
       <div>
         <h3>Recovering lost sales</h3>
-        <p>Each series has an hourly profile, the share of a day's sales that falls in each hour, learnt from its fully stocked days and pulled towards its category's profile when it has few. A day that ran out is scaled up by the share of the profile it was on the shelf. Days with less than 30% of the profile in stock are left missing.</p>
+        <p>Each series has an hourly profile, the share of a day's sales that falls in each hour, learnt from its fully stocked days and pulled towards its category's profile when it has few. A day that ran out is scaled up by the share of the profile it was on the shelf. Days with less than <span data-k="mincover">30%</span> of the profile in stock are left missing.</p>
         <h3>Scores</h3>
         <p>Weighted quantile loss (WQL) averages the pinball loss of the nine quantiles, scaled by total sales; WAPE scores the median. Only in-stock days show demand directly: on a stockout day the record is the sales the shelf allowed, so a model that forecasts demand is marked down there by design.</p>
       </div>

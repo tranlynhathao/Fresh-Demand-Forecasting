@@ -8,7 +8,7 @@ When a product sells out at three in the afternoon, the sales record says demand
 
 This project measures the effect on 1,000 store–product series from FreshRetailNet-LT, which records sales and stock status hour by hour. It then tests one fix: estimate each stockout day's lost sales from the series' hourly profile, and add part of that estimate to the history the models see.
 
-On the days the shelf stayed full, pretrained forecasters under-forecast by 8 to 10%. Adding a quarter of the estimated lost sales brought that bias to −0.5% for Chronos-3 and −1.2% for TimesFM 2.5. It also cut their weighted quantile loss by about 7%.
+On the days the shelf stayed full, pretrained forecasters under-forecast by 8.0 to 10.5%. Adding a quarter of the estimated lost sales brought that bias to −0.5% for Chronos-3 and −1.2% for TimesFM 2.5. It also cut their weighted quantile loss by 7.4 to 7.7%.
 
 <p align="center"><img src="docs/diagrams/pipeline.svg" width="830" alt="Pipeline. FreshRetailNet-LT provides hourly sales and stock status, discounts, holidays and weather. Demand recovery builds an hourly profile per series, pulled towards its category, and scales each stockout day by the share of the profile it was in stock. The forecasters (seasonal baselines, LightGBM, Chronos-3 and Chronos-2, TimesFM 2.5) receive either raw sales or sales plus a quarter of the lost sales, and forecast seven days ahead as nine quantiles. A rolling backtest over nine weekly origins and 1,000 series, using only data up to each origin, produces the scores and the results page, with paired bootstrap intervals."></p>
 

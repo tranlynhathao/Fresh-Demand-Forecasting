@@ -928,5 +928,12 @@
   "2025-07-06",
   "2025-07-13"
  ],
- "bootstrap": 1000
+ "bootstrap": 1000,
+ "method": {
+  "alpha": 0.25,
+  "min_cover": 0.3,
+  "profile_shrink": 10,
+  "validation_weeks": 8,
+  "lgbm_train_weeks": 26
+ }
 }

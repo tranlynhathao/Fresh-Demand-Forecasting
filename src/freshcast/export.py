@@ -147,6 +147,14 @@ def score_payload(runs: dict[str, pd.DataFrame], validation: dict[str, pd.DataFr
         "stocked_share": r((p["stockout_hours"] == 0).mean(), 3),
         "origins": [str(o.date()) for o in ORIGINS],
         "bootstrap": boot,
+        # method settings the page quotes
+        "method": {
+            "alpha": 0.25,
+            "min_cover": 0.3,
+            "profile_shrink": 10,
+            "validation_weeks": 8,
+            "lgbm_train_weeks": 26,
+        },
     }
 
 
