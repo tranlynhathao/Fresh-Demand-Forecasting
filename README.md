@@ -29,7 +29,7 @@ Every model forecast the same 1,000 series, drawn at random (seed 0) from the 10
 | Chronos-3 base, no covariates | 0.262 | 0.226 (0.221–0.232) | −7.8% | 86% |
 | LightGBM, one model per quantile | 0.262 | 0.221 (0.217–0.227) | −3.0% | 76% |
 | TimesFM 2.5 | 0.265 | 0.230 (0.224–0.237) | −10.5% | 82% |
-| Same day last week | 0.329 | 0.284 (0.278–0.290) | −7.0% | 75% |
+| Same day last week | 0.328 | 0.284 (0.278–0.290) | −7.0% | 75% |
 | Weekday quantiles, last 8 weeks | 0.329 | 0.293 (0.285–0.300) | −21.5% | 58% |
 | Chronos-3 base, all lost sales added | 0.314 | 0.228 (0.224–0.234) | +9.3% | 84% |
 | TimesFM 2.5, all lost sales added | 0.320 | 0.233 (0.228–0.238) | +8.6% | 85% |
