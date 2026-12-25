@@ -4,6 +4,8 @@ Seven-day probabilistic forecasts of daily sales for fresh products, and what ch
 
 **Live results page:** https://tranlynhathao.github.io/Fresh-Demand-Forecasting/
 
+<p align="center"><a href="https://tranlynhathao.github.io/Fresh-Demand-Forecasting/"><img src="docs/img/demo.png" width="830" alt="The results page: seven bays of a fridge, one per day from 26 May to 1 June. Yellow fruit shows what was sold, dashed outlines what would have sold after the shelf ran empty. Five bays are dark because they ran out, two are lit. A red rail across each bay marks the forecast order, and yellow signs give the day's sales and the hours without stock."></a></p>
+
 When a product sells out at three in the afternoon, the sales record says demand stopped at three. A model trained on that record learns to forecast too little.
 
 This project measures the effect on 1,000 store–product series from FreshRetailNet-LT, which records sales and stock status hour by hour. It then tests one fix: estimate each stockout day's lost sales from the series' hourly profile, and add part of that estimate to the history the models see.
@@ -69,8 +71,8 @@ uv run python -m freshcast.export --data data/lt/data --runs runs/full --validat
 ```
 
 - **On Modal.** `jobs/modal_backtest.py` runs the same commands on Modal, one container per job: T4 GPUs for the pretrained models and a CPU container for LightGBM. The whole study took about 90 T4-minutes.
-- **The page.** It is static: `web/` reads `web/data/*.json` and needs no server.
-- **Tests.** `uv run pytest` covers the metrics, the recovery of lost sales, calendar gaps and the baselines.
+- **The page.** It is static: `web/` reads `web/data/*.json` and needs no build step (`python -m http.server -d web`). Run the week, drag a red rail to order more or less, and compare what each forecast would have left over or short.
+- **Tests.** `uv run pytest` covers the metrics, the recovery of lost sales, calendar gaps and the baselines. `node --test tests/shelf.test.mjs` checks the shelf against the published data, and `node tests/page.mjs` drives the page in a browser (needs Playwright).
 
 ## Layout
 
@@ -82,13 +84,13 @@ uv run python -m freshcast.export --data data/lt/data --runs runs/full --validat
 | `src/freshcast/backtest.py` | Rolling-origin backtest, test and validation origins |
 | `src/freshcast/metrics.py`, `report.py` | WQL, WAPE, MASE, bias and coverage, bootstrap and paired intervals |
 | `src/freshcast/export.py` | The JSON the results page reads |
-| `web/` | The results page |
+| `web/` | The results page; `web/shelf.js` holds the arithmetic of the shelf |
 | `docs/diagrams/` | Diagram sources (draw.io) and exports |
 
 ## Credits
 
 - **Data:** [FreshRetailNet-LT](https://huggingface.co/datasets/Dingdong-Inc/FreshRetailNet-LT) by Dingdong-Inc, CC BY 4.0.
 - **Models:** [Chronos-3 and Chronos-2](https://github.com/amazon-science/chronos-forecasting) (Amazon) and [TimesFM 2.5](https://github.com/google-research/timesfm) (Google), all Apache 2.0.
-- **Font:** Inter, SIL Open Font License.
+- **Fonts:** Sansita and Asap, SIL Open Font License.
 
 Code is released under the Apache 2.0 licence.

@@ -25,3 +25,18 @@ jobs:
           uv run ruff format --check .
       - name: Test
         run: uv run pytest -q
+
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - name: Shelf arithmetic
+        run: node --test tests/shelf.test.mjs
+      - name: Page in a browser
+        run: |
+          npm install -g playwright@1.62.1
+          playwright install --with-deps chromium
+          node tests/page.mjs
