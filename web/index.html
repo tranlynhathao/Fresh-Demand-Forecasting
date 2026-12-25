@@ -3,100 +3,69 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Freshcast: forecasting fresh-food demand when shelves run empty</title>
+<title>Freshcast: forecasting fresh food when the shelf runs empty</title>
 <meta name="description" content="Seven-day probabilistic forecasts for fresh products in 1,000 store–product series, scored over nine weeks, and what changes when models are given the sales lost to stockouts.">
-<meta name="theme-color" content="#f6f5f1">
+<meta name="theme-color" content="#d9f7ea">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/inter-regular.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/inter-semibold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/sansita-900-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="data/series.json" as="fetch" crossorigin>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<a class="skip" href="#explore">Skip to the explorer</a>
-<header class="top">
-  <div class="wrap top-inner">
-    <a class="brand" href="./"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M6 20v-6m4 6V9m4 11v-8m4 8V5"/></svg>Freshcast</a>
-    <nav aria-label="On this page">
-      <a href="#explore">Explore</a>
-      <a href="#results">Results</a>
-      <a href="#method">Method</a>
-      <a href="https://github.com/tranlynhathao/Fresh-Demand-Forecasting">Code<span aria-hidden="true"> ↗</span></a>
-    </nav>
-  </div>
-</header>
-
+<a class="skip" href="#shelf">Skip to the shelf</a>
 <main>
-  <section class="wrap intro">
-    <h1>Forecasting fresh-food demand when the shelf runs empty</h1>
-    <p class="lede">When a product sells out at three in the afternoon, the sales record says demand stopped at three. Models trained on that record learn to order too little. Across 1,000 store–product series and nine weeks, pretrained forecasters under-forecast the days the shelf stayed full by <span data-k="lede-under">8.0 to 10.5%</span>. Giving them a quarter of the sales estimated lost to stockouts cut that bias to <span data-k="lede-bias">about 1%</span> and their probabilistic error by <span data-k="lede-wql">7.4 to 7.7%</span>.</p>
-    <dl class="facts" id="facts" aria-label="Headline results">
-      <div><dt>Under-forecast on in-stock days</dt><dd><span data-k="bias0">−8.6%</span> <span class="arrow" aria-hidden="true">→</span> <b data-k="bias1">−0.5%</b><small>Chronos-3 small, raw sales vs recovered demand</small></dd></div>
-      <div><dt>Weighted quantile loss, in-stock days</dt><dd><span data-k="wql0">0.219</span> <span class="arrow" aria-hidden="true">→</span> <b data-k="wql1">0.203</b><small data-k="wqlci">paired difference −0.016, 95% CI −0.019 to −0.013</small></dd></div>
-      <div><dt>Against “same day last week”</dt><dd><b data-k="vsnaive">−23%</b><small>WQL of Chronos-3 small on raw sales, all days</small></dd></div>
-    </dl>
-  </section>
-
-  <section class="explore" id="explore" aria-labelledby="explore-title" tabindex="-1">
-    <div class="wrap">
-      <div class="sec-head">
-        <h2 id="explore-title">Explore a series</h2>
-        <p>Eighteen of the scored series, half drawn from those that ran out most often. Pick a week to see the forecast made on the Sunday before it. Sales are published normalised (multiplied by one fixed coefficient), so the units are relative.</p>
+  <section class="fridge" id="explore" aria-label="One week of one product">
+    <header class="canopy">
+      <h1>Forecasting fresh food when the shelf runs empty</h1>
+      <nav aria-label="On this page"><a href="#results">Results</a> <a href="#method">Method</a> <a href="https://github.com/tranlynhathao/Fresh-Demand-Forecasting">Code</a></nav>
+      <p>When a product sells out at three in the afternoon, the sales record says demand stopped at three. Models trained on that record learn to order too little.</p>
+      <div class="goods">
+        <p id="goods-name"></p>
+        <div id="goods" role="radiogroup" aria-label="Product"></div>
       </div>
-      <div class="board">
-        <aside class="series" aria-label="Series">
-          <div class="series-head"><span>Store · product</span><span>Days out</span></div>
-          <ul id="series-list" class="series-list"></ul>
-        </aside>
-        <div class="stage">
-          <div class="controls">
-            <fieldset class="seg" id="model-seg">
-              <legend>Model</legend>
-            </fieldset>
-            <div class="weeks" role="group" aria-labelledby="weeks-label">
-              <span class="ctl-label" id="weeks-label">Forecast week</span>
-              <div class="week-row" id="week-row"></div>
-            </div>
-          </div>
-          <figure class="chart-fig">
-            <figcaption class="chart-cap">
-              <span class="cap-title" id="cap-title">—</span>
-              <span class="legend" aria-hidden="true">
-                <span><i class="sw sw-bar"></i>Recorded sales</span>
-                <span><i class="sw sw-lost"></i>Lost to stockout, in hindsight</span>
-                <span><i class="sw sw-out"></i>Hours out of stock</span>
-                <span><i class="sw sw-band"></i>Forecast 10–90%</span>
-                <span><i class="sw sw-med"></i>Median</span>
-              </span>
-            </figcaption>
-            <div class="chart-box" id="chart-box">
-              <svg id="chart" role="img" aria-labelledby="chart-desc" tabindex="0"></svg>
-              <div class="tip" id="tip" hidden></div>
-            </div>
-            <p class="sr" id="chart-desc" aria-live="polite"></p>
-            <p class="chart-hint">On a stockout day the recorded sales are capped by what was on the shelf; the hatched part estimates what was lost, in hindsight, from hourly profiles fitted up to 13 July. Each forecast was given only the estimates it could have made on its own Sunday. Hover or use <kbd>←</kbd> <kbd>→</kbd> on the chart to read a day; the hourly view below follows.</p>
-          </figure>
-          <div class="below">
-            <div class="week-card" id="week-card" aria-live="polite"></div>
-            <div class="day-card">
-              <h3 id="day-title">A day, hour by hour</h3>
-              <svg id="hours" role="img" aria-labelledby="day-desc"></svg>
-              <p class="day-desc" id="day-desc"></p>
-            </div>
-          </div>
-        </div>
+    </header>
+    <div class="shelf" id="shelf" tabindex="-1">
+      <canvas id="pile" aria-hidden="true"></canvas>
+      <div class="bays" id="bays"></div>
+    </div>
+    <div class="key">
+      <p id="unit"></p>
+      <p class="says" id="says" aria-live="polite"></p>
+    </div>
+    <div class="desk">
+      <div class="clock">
+        <button type="button" id="play">Run the week again</button>
+        <label for="time">Clock <output id="time-now">22:00</output></label>
+        <input type="range" id="time" min="6" max="22" step="0.25" value="22">
       </div>
+      <div class="order">
+        <label for="share">Order enough for <output id="share-now">5 days in 10</output>, forecast by</label>
+        <select id="model" aria-label="Forecast"></select>
+        <input type="range" id="share" min="10" max="90" step="1" value="50">
+      </div>
+      <p class="verdict" id="verdict" aria-live="polite"></p>
+    </div>
+    <div class="season">
+      <svg id="season" aria-hidden="true"></svg>
+      <div id="weeks" role="group" aria-label="Forecast week"></div>
     </div>
   </section>
 
-  <section class="wrap results" id="results" aria-labelledby="results-title" tabindex="-1">
+  <section class="cuts" aria-label="Headline results">
+    <p class="cut"><span>Under-forecast on in-stock days</span> <s data-k="bias0">−8.6%</s> <b data-k="bias1">−0.5%</b> <small>Chronos-3 small, before and after a quarter of the estimated lost sales was added to its history</small></p>
+    <p class="cut"><span>Weighted quantile loss, in-stock days</span> <s data-k="wql0">0.219</s> <b data-k="wql1">0.203</b> <small data-k="wqlci">paired difference −0.016, 95% CI −0.019 to −0.013</small></p>
+    <p class="cut"><span>Error against “same day last week”</span> <b data-k="vsnaive">−23%</b> <small>WQL of Chronos-3 small on raw sales, all days</small></p>
+    <p class="sum">Across 1,000 store–product series and nine weeks, pretrained forecasters under-forecast the days the shelf stayed full by <span data-k="lede-under">8.0 to 10.5%</span>. Giving them a quarter of the sales estimated lost to stockouts cut that bias to <span data-k="lede-bias">about 1%</span> and their probabilistic error by <span data-k="lede-wql">7.4 to 7.7%</span>.</p>
+  </section>
+
+  <section class="results" id="results" aria-labelledby="results-title" tabindex="-1">
     <div class="sec-head">
       <h2 id="results-title">Results</h2>
       <p id="results-sub">Every model forecast the same 1,000 series from nine Sundays (18 May to 13 July 2025), seven days ahead, as nine quantiles. Intervals are 95% bootstrap intervals over series.</p>
     </div>
     <div class="res-grid">
       <div class="res-table">
-        <div class="seg seg-sm" role="radiogroup" aria-label="Days scored" id="subset-seg">
+        <div class="days" role="radiogroup" aria-label="Days scored" id="subset-seg">
           <button type="button" role="radio" aria-checked="true" data-subset="fully stocked days">In-stock days</button>
           <button type="button" role="radio" aria-checked="false" data-subset="all days">All days</button>
         </div>
@@ -119,7 +88,7 @@
     </div>
   </section>
 
-  <section class="wrap method" id="method" aria-labelledby="method-title" tabindex="-1">
+  <section class="method" id="method" aria-labelledby="method-title" tabindex="-1">
     <div class="sec-head"><h2 id="method-title">Method</h2></div>
     <figure class="diagram">
       <picture><source media="(max-width: 720px)" srcset="pipeline-vertical.svg"><img src="pipeline.svg" width="1013" height="403" alt="Pipeline: hourly sales and stock status from FreshRetailNet-LT go into demand recovery, which estimates each stockout day's lost sales from the series' hourly profile. Raw sales or sales plus a quarter of the estimate feed four kinds of forecaster: seasonal baselines, LightGBM, Chronos-3 and Chronos-2, and TimesFM 2.5. A rolling backtest over nine weekly origins scores them with paired bootstrap intervals, and this page is built from the scores."></picture>
@@ -140,13 +109,10 @@
     </div>
   </section>
 </main>
-
 <footer class="foot">
-  <div class="wrap foot-inner">
-    <p>Data: <a href="https://huggingface.co/datasets/Dingdong-Inc/FreshRetailNet-LT">FreshRetailNet-LT</a>, Dingdong-Inc, CC BY 4.0. Models: Chronos-3 and Chronos-2 (Amazon), TimesFM 2.5 (Google), all Apache 2.0.</p>
-    <p>Code under Apache 2.0 on <a href="https://github.com/tranlynhathao/Fresh-Demand-Forecasting">GitHub</a>. Font: Inter (OFL).</p>
-  </div>
+  <p>Data: <a href="https://huggingface.co/datasets/Dingdong-Inc/FreshRetailNet-LT">FreshRetailNet-LT</a>, Dingdong-Inc, CC BY 4.0. Its products are anonymous; the fruit on this page is only drawn. Models: Chronos-3 and Chronos-2 (Amazon), TimesFM 2.5 (Google), all Apache 2.0.</p>
+  <p>Code under Apache 2.0 on <a href="https://github.com/tranlynhathao/Fresh-Demand-Forecasting">GitHub</a>. Fonts: Sansita and Asap (OFL).</p>
 </footer>
-<script src="app.js" defer></script>
+<script src="app.js" type="module"></script>
 </body>
 </html>

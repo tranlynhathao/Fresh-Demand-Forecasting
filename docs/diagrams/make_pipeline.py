@@ -7,10 +7,10 @@ from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
 HERE = Path(__file__).parent
-TEAL, ORANGE, INK = "#0C6B63", "#B5400D", "#17191C"
+TEAL, ORANGE, INK = "#0b3b3a", "#d2201a", "#0b3b3a"
 FONT = f"fontFamily=Helvetica;fontColor={INK};"
 BOX = (
-    "rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#17191C;"
+    "rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#0b3b3a;"
     + FONT
     + "fontSize=16;spacing=8;"
 )
@@ -54,7 +54,7 @@ def diagram(tall: bool) -> str:
         + FONT
         + "fontSize=16;"
     )
-    recs = BOX + f"strokeColor={ORANGE};strokeWidth=2;fillColor=#FBEFE7;"
+    recs = BOX + f"strokeColor={ORANGE};strokeWidth=2;fillColor=#fff3b0;"
     lane = (
         f"swimlane;startSize=30;rounded=1;arcSize=4;html=1;fillColor={TEAL};fontColor=#FFFFFF;strokeColor={TEAL};"
         "swimlaneFillColor=#FFFFFF;fontFamily=Helvetica;fontSize=16;fontStyle=1;"
@@ -119,7 +119,7 @@ def diagram(tall: bool) -> str:
     for i, (a, b) in enumerate(MODELS):
         v(
             f"m{i}",
-            f"<b>{a}</b><br><span style='font-size:14px;color:#464B53'>{b}</span>",
+            f"<b>{a}</b><br><span style='font-size:14px;color:#2f5a58'>{b}</span>",
             BOX + "align=left;",
             16,
             44 + i * 80,
