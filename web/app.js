@@ -1,16 +1,16 @@
-// The page: a fridge with one week of one product, and the scores below it. Reads data/series.json and data/scores.json.
-import { CLOSE, OPEN, arrivals, orderAt, outHours, runs, spot, stateAt, unitFor, verdict } from "./shelf.js";
+// The page: orders for one week of fresh products, set against what was sold and what an empty shelf hid, and the scores
+// of the forecasts. Reads data/series.json and data/scores.json; nothing is sent anywhere.
+import { CLOSE, OPEN, orderAt, outHours, runs, stateAt, verdict } from "./shelf.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const $ = (s, el = document) => el.querySelector(s);
 const DAY = 86400000;
-const fmt = (x, d = 1) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmt = (x, d = 2) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = (x, d = 1, sign = true) => (x == null ? "–" : `${sign && x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(d)}%`);
 const signed = (x, d = 3) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}`;
 const dateOf = (start, i) => new Date(Date.parse(start + "T00:00:00Z") + i * DAY);
 const say = (d, o) => d.toLocaleDateString("en-GB", { ...o, timeZone: "UTC" });
 const dshort = (d) => say(d, { day: "numeric", month: "short" });
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 function el(tag, attrs = {}, parent) {
   const n = document.createElementNS(NS, tag);
@@ -18,301 +18,236 @@ function el(tag, attrs = {}, parent) {
   if (parent) parent.appendChild(n);
   return n;
 }
+const html = (tag, props = {}, ...inside) => {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...inside);
+  return n;
+};
 
-const state = { data: null, scores: null, sid: null, model: null, origin: null, share: 0.5, time: OPEN, subset: "fully stocked days" };
+const state = { data: null, scores: null, sid: null, model: null, origin: null, share: 0.5, day: 0, subset: "fully stocked days" };
 const current = () => state.data.series.find((s) => s.id === state.sid);
 const originIndex = (s, origin) => Math.round((Date.parse(origin) - Date.parse(s.start)) / DAY);
+const title = (s) => `Store ${s.store}, product ${s.product}`;
 
-/* ---------- fruit ---------- */
-
-const FRUIT = [
-  ["#e8372b", "#ff8d6b", "star"], ["#ff8a1f", "#ffc46b", "dot"], ["#7bbf2a", "#cdec7a", "dot"], ["#6b2d8f", "#b57ad6", "stem"],
-  ["#ffcf1f", "#fff08a", "tip"], ["#d8265f", "#ff8fb0", "stem"], ["#2f8f4e", "#8fd69b", "star"], ["#f26a4b", "#ffc0a0", "stem"], ["#33479e", "#8b9be6", "star"],
-];
-/** One drawn fruit, `size` pixels wide. */
-function fruit([dark, light, top], size) {
-  const c = document.createElement("canvas");
-  c.width = c.height = size;
-  const p = c.getContext("2d"), r = size / 2;
-  p.translate(r, r);
-  p.scale(r, r);
-  const skin = p.createRadialGradient(-0.32, -0.38, 0.05, 0, 0, 1);
-  skin.addColorStop(0, light), skin.addColorStop(0.45, dark), skin.addColorStop(1, dark);
-  p.fillStyle = skin;
-  p.beginPath(), p.arc(0, 0, 0.95, 0, 7), p.fill();
-  p.fillStyle = "#00000024"; // the side turned away from the light
-  p.beginPath(), p.arc(0, 0, 0.95, 0.1, 2.2), p.arc(-0.22, -0.25, 1.02, 1.75, 0.45, true), p.fill();
-  p.fillStyle = p.strokeStyle = "#1c5a2e";
-  p.lineWidth = 0.13, p.lineCap = "round";
-  if (top === "star")
-    for (let k = 0; k < 5; k += 1) p.beginPath(), p.moveTo(0.08, -0.5), p.lineTo(0.08 + 0.36 * Math.cos(k * 1.257 + 0.3), -0.5 + 0.22 * Math.sin(k * 1.257 + 0.3)), p.stroke();
-  if (top === "stem") p.beginPath(), p.moveTo(0.05, -0.55), p.quadraticCurveTo(0.1, -0.8, 0.34, -0.88), p.stroke();
-  if (top === "dot") p.beginPath(), p.arc(0.12, -0.5, 0.11, 0, 7), p.fill();
-  if (top === "tip") p.fillStyle = "#d59a00", p.beginPath(), p.ellipse(0.1, -0.8, 0.2, 0.12, 0.2, 0, 7), p.fill();
-  return c;
-}
-const looks = (sid) => FRUIT[state.data.series.findIndex((s) => s.id === sid) % FRUIT.length];
-
-/* ---------- the shelf ---------- */
-
-const canvas = $("#pile"), pen = canvas.getContext("2d");
-let week = null; // what stands in the seven bays
-
-function pickWeek() {
-  const s = current(), first = originIndex(s, state.origin) + 1;
-  const days = Array.from({ length: 7 }, (_, k) => {
-    const i = first + k, date = dateOf(s.start, i);
-    return { i, date, sales: s.sales[i], lost: s.lost[i], stockout: s.stockout[i] ?? 0, status: s.status[i] ?? 0, hours: s.hours[i] ?? new Array(24).fill(0) };
+/** The seven days after the chosen Sunday, as recorded. */
+function weekOf(s) {
+  const first = originIndex(s, state.origin) + 1;
+  return Array.from({ length: 7 }, (_, k) => {
+    const i = first + k;
+    return { date: dateOf(s.start, i), sales: s.sales[i], lost: s.lost[i], stockout: s.stockout[i] ?? 0, status: s.status[i] ?? 0, hours: s.hours[i] ?? new Array(24).fill(0) };
   });
-  // one scale for the week whatever the model, so that switching models moves only the orders
-  const forecasts = Object.values(s.fc).flatMap((by) => by[state.origin].map((q) => q[2]));
-  week = { s, days, top: Math.max(...days.map((d) => (d.sales ?? 0) + (d.lost ?? 0)), ...forecasts) * 1.03 };
-  buildBays();
-  measure();
+}
+const outcome = (s, model = state.model) => verdict(weekOf(s), s.fc[model][state.origin], state.share);
+
+/* ---------- all products of the week ---------- */
+
+/** Most sales lost first; the order stays while the slider moves. */
+function drawGoods() {
+  const lost = (s) => weekOf(s).reduce((a, d) => a + (d.lost ?? 0), 0);
+  const list = state.data.series.map((s) => [s, lost(s)]).sort((a, b) => b[1] - a[1]);
+  $("#goods").replaceChildren(...list.map(([s]) => {
+    const open = html("button", { type: "button" }, html("span", { className: "sr", textContent: "Store " }), `${s.store}, `, html("span", { className: "sr", textContent: "product " }), `${s.product}`);
+    const cells = html("span", { className: "cells" });
+    const days = weekOf(s), out = days.map((d) => outHours(d.status).length);
+    cells.append(...days.map((d, k) => {
+      const c = html("i", { title: `${say(d.date, { weekday: "short" })}: ${out[k] ? `empty ${out[k]} of 16 hours` : "in stock all day"}` });
+      c.style.setProperty("--e", out[k] / 16);
+      return c;
+    }));
+    cells.append(html("span", { className: "sr", textContent: `${out.filter(Boolean).length} of 7 days with an empty shelf` }));
+    const tr = html("tr", {}, html("td", {}, open), html("td", {}, cells), html("td", { className: "num left" }), html("td", { className: "num short" }));
+    tr.dataset.sid = s.id;
+    tr.addEventListener("click", () => ((state.sid = s.id), pickDay(), draw(), open.focus({ preventScroll: true })));
+    return tr;
+  }));
+}
+function fillGoods() {
+  const sum = { over: 0, short: 0 };
+  for (const tr of $("#goods").rows) {
+    const v = outcome(state.data.series.find((s) => s.id === tr.dataset.sid)), on = tr.dataset.sid === state.sid;
+    sum.over += v.over, sum.short += v.short;
+    $(".left", tr).textContent = fmt(v.over);
+    $(".short", tr).textContent = fmt(v.short);
+    tr.classList.toggle("is-on", on);
+    if (on) $("button", tr).setAttribute("aria-current", "true");
+    else $("button", tr).removeAttribute("aria-current");
+  }
+  $("#goods-sum").textContent = `left ${fmt(sum.over, 1)}, short ${fmt(sum.short, 1)}`;
 }
 
-function measure() {
-  const w = canvas.clientWidth, h = canvas.clientHeight, dots = Math.min(devicePixelRatio || 1, 3);
-  if (w < 140 || !week) return; // the page is not laid out yet
-  canvas.width = Math.round(w * dots), canvas.height = Math.round(h * dots);
-  const bay = w / 7, inner = bay * 0.86, room = h - 34; // the light strip hangs above
-  // the smallest fruit that still reads as fruit: as many as fit, in round units
-  const size = Math.max(9, Math.min(30, inner / (Math.round(inner / 29) + 0.5)));
-  const cols = Math.max(3, Math.floor(inner / size - 0.5)), wide = inner / (cols + 0.5);
-  const rows = Math.floor((room / wide - 1) / 0.87) + 1;
-  const unit = unitFor(week.top, cols * rows);
-  const tall = (v) => (v / unit / cols) * 0.87 * wide;
-  Object.assign(week, { w, h, dots, bay, cols, wide, unit, tall, left: (bay - inner) / 2, sprite: fruit(looks(week.s.id), Math.round(wide * dots)) });
-  week.piles = week.days.map((d) => (d.sales == null ? { sold: [], lost: [] } : arrivals(d, unit)));
-  $("#unit").innerHTML = `One fruit is ${unit} units sold; a dashed one would have sold, by an estimate made in hindsight. A bay is lit while there is stock. Yellow signs give the day's sales, in relative units because the data is published normalised, and the hours without stock.`;
-  setOrders();
-  paint();
-}
+/* ---------- the chosen product's week ---------- */
 
-let light = new Array(7).fill(1), asked = 0;
-function paint() {
-  asked = 0;
-  if (!week?.piles) return;
-  const { w, h, dots, bay, cols, wide, left, sprite, days, piles } = week, T = state.time;
-  pen.setTransform(dots, 0, 0, dots, 0, 0);
-  pen.clearRect(0, 0, w, h);
-  let moving = false;
-  days.forEach((day, b) => {
-    const x0 = b * bay, now = stateAt(day, T), goal = day.sales == null ? 0 : now.stocked ? 1 : 0;
-    light[b] += calm.matches ? goal - light[b] : (goal - light[b]) * 0.16;
-    if (Math.abs(goal - light[b]) > 0.01) moving = true;
-    else light[b] = goal;
-    const lit = light[b];
-    const back = pen.createLinearGradient(0, 0, 0, h);
-    const mix = (on, off) => `rgb(${on.map((v, i) => Math.round(off[i] + (v - off[i]) * lit)).join(",")})`;
-    back.addColorStop(0, mix([255, 255, 255], [20, 72, 70])), back.addColorStop(0.5, mix([214, 247, 233], [13, 56, 56])), back.addColorStop(1, mix([168, 228, 206], [8, 42, 43]));
-    pen.fillStyle = back;
-    pen.fillRect(x0, 0, bay + 1, h);
-    // sixteen lamps, one for every opening hour
-    const lamp = (bay * 0.86) / 16, out = outHours(day.status);
-    for (let k = 0; k < 16; k += 1) {
-      const passed = T > OPEN + k, on = !out.includes(OPEN + k);
-      pen.fillStyle = !passed ? "#7fa39a" : on ? (lit > 0.5 ? "#ffc400" : "#ffe78a") : "#0a2426";
-      pen.fillRect(x0 + left + k * lamp + 0.75, 9, lamp - 1.5, 7);
-    }
-    const place = (i, born, draw) => {
-      const age = calm.matches ? (T >= born ? 9 : 0) : (T - born) / 0.7;
-      if (age <= 0) return;
-      const [cx, cy] = spot(i, cols), fall = Math.max(0, 1 - age) ** 2 * 150;
-      draw(x0 + left + cx * wide, h - 3 - cy * wide - fall, Math.min(1, age * 3));
-    };
-    piles[b].sold.forEach((born, i) => place(i, born, (x, y, a) => ((pen.globalAlpha = a), pen.drawImage(sprite, x - wide / 2, y - wide / 2, wide, wide))));
-    pen.strokeStyle = lit > 0.5 ? "#0b3b3a" : "#e9fff6";
-    pen.lineWidth = 1.4;
-    pen.setLineDash([wide * 0.17, wide * 0.14]);
-    piles[b].lost.forEach((born, i) =>
-      place(piles[b].sold.length + i, born, (x, y, a) => {
-        pen.globalAlpha = a;
-        pen.beginPath(), pen.arc(x, y, wide * 0.42, 0, 7), pen.stroke();
-      }),
-    );
-    pen.setLineDash([]);
-    pen.globalAlpha = 1;
-    pen.fillStyle = "#0b3b3a30";
-    if (b) pen.fillRect(x0 - 1, 0, 2, h);
-  });
-  if (moving) redraw();
+/** The day with most lost sales, where the record misleads most. */
+function pickDay() {
+  const days = weekOf(current());
+  state.day = days.reduce((a, d, k) => ((d.lost ?? 0) > (days[a].lost ?? 0) ? k : a), 0);
 }
-const redraw = () => (asked ||= requestAnimationFrame(paint));
-
 function describe(day) {
   const lines = [`${say(day.date, { weekday: "long", day: "numeric", month: "long" })}: `];
   if (day.sales == null) return lines[0] + "no record.";
-  lines.push(`${fmt(day.sales)} sold. `);
+  lines.push(`${fmt(day.sales, 1)} sold. `);
   const out = outHours(day.status);
   if (!out.length) return lines.join("") + "In stock all day, so this is demand.";
-  lines.push(`Out of stock ${runs(out).map(([a, b]) => `${a}:00–${b}:00`).join(", ")}. `);
+  lines.push(`Shelf empty ${runs(out).map(([a, b]) => `${a}:00–${b}:00`).join(", ")}. `);
   if (day.lost > 0) lines.push(`About ${fmt(day.lost)} more would have sold, estimated in hindsight.`);
   else if (day.lost === 0) lines.push("Those hours usually sell almost nothing, so the estimated loss rounds to zero.");
-  else lines.push(`In stock for less than ${pct(state.scores.method.min_cover, 0, false)} of a usual day's sales, too little to estimate the loss.`);
+  else lines.push(`In stock for less than ${pct(state.scores.method.min_cover, 0, false)} of a usual day’s sales, too little to estimate the loss.`);
   return lines.join("");
 }
-
-function buildBays() {
-  $("#bays").replaceChildren(
-    ...week.days.map((day) => {
-      const bay = document.createElement("button"), out = outHours(day.status);
-      bay.type = "button";
-      bay.className = "bay";
-      bay.setAttribute("aria-label", describe(day));
-      bay.innerHTML = `<span class="band"></span><span class="rail"><i></i></span>
-        <span class="price${out.length ? " is-out" : ""}"><span>${say(day.date, { weekday: "short" })} <em>${dshort(day.date)}</em></span><b>${day.sales == null ? "–" : fmt(day.sales)}</b><small>${out.length ? `<i>empty </i>${out.length} h` : "sold"}</small></span>`;
-      const tell = () => ($("#says").textContent = describe(day));
-      bay.addEventListener("pointerenter", tell);
-      bay.addEventListener("focus", tell);
-      bay.addEventListener("click", tell);
-      return bay;
-    }),
-  );
-  const worst = week.days.reduce((a, d) => ((d.lost ?? 0) > (a.lost ?? 0) ? d : a));
-  $("#says").textContent = describe(worst);
+function row(name, cells) {
+  const tr = $(`[data-row="${name}"]`);
+  while (tr.cells.length > 1) tr.deleteCell(1);
+  tr.append(...cells.map((c, k) => {
+    const td = html("td", { className: k === state.day ? "is-on" : "" });
+    td.append(...[c].flat());
+    return td;
+  }));
+}
+function drawDays() {
+  const s = current(), days = weekOf(s), fc = s.fc[state.model][state.origin], orders = fc.map((q) => orderAt(q, state.share));
+  const head = $("#days thead tr");
+  while (head.cells.length > 1) head.deleteCell(1);
+  head.append(...days.map((d, k) => {
+    const b = html("button", { type: "button" }, html("b", { textContent: say(d.date, { weekday: "short" }) }), ` ${dshort(d.date)}`);
+    b.setAttribute("aria-pressed", String(k === state.day));
+    b.addEventListener("click", () => ((state.day = k), drawDays(), $("#days thead").querySelectorAll("button")[k].focus()));
+    const th = html("th", { scope: "col", className: k === state.day ? "is-on" : "" }, b);
+    return th;
+  }));
+  row("stock", days.map((d) => {
+    const out = outHours(d.status), strip = html("span", { className: "strip" });
+    strip.append(...Array.from({ length: CLOSE - OPEN }, (_, h) => html("i", { className: out.includes(OPEN + h) ? "out" : "" })));
+    return [strip, html("span", { className: out.length ? "hrs" : "hrs full", textContent: out.length ? `empty ${out.length} h` : "in stock" })];
+  }));
+  row("order", orders.map((v) => fmt(v)));
+  row("sold", days.map((d) => (d.sales == null ? "–" : fmt(d.sales))));
+  row("lost", days.map((d) => (d.lost > 0 ? fmt(d.lost) : !d.stockout ? "none" : d.lost === 0 ? "0.00" : "unknown")));
+  row("result", days.map((d, k) => {
+    const v = verdict([d], [fc[k]], state.share);
+    if (v.skipped) return html("span", { className: "dim", textContent: "unknown" });
+    return v.short >= 0.005 ? html("span", { className: "is-short", textContent: `${fmt(v.short)} short` }) : `${fmt(v.over)} left`;
+  }));
+  drawPlot(days, fc, orders);
+  drawHours(days[state.day]);
 }
 
-/** Move the forecast band and the order rail of every bay, and say what the orders come to. */
-function setOrders() {
-  const fc = week.s.fc[state.model][state.origin], bottom = (v) => `${week.tall(v) + 3}px`;
-  [...$("#bays").children].forEach((bay, k) => {
-    const [low, , high] = fc[k], order = orderAt(fc[k], state.share);
-    Object.assign(bay.querySelector(".band").style, { bottom: bottom(low), height: `${week.tall(high - low)}px` });
-    bay.querySelector(".rail").style.bottom = bottom(order);
-    bay.querySelector("i").textContent = fmt(order);
+/** One scale for the week whatever the model, so that a change of model moves only the forecast and the orders. */
+function drawPlot(days, fc, orders) {
+  const svg = $("#plot"), W = svg.clientWidth, H = svg.clientHeight, s = current();
+  if (!W || !H) return;
+  const most = Math.max(...days.map((d) => (d.sales ?? 0) + (d.lost ?? 0)), ...Object.values(s.fc).flatMap((by) => by[state.origin].map((q) => q[2])));
+  const step = [0.1, 0.2, 0.5, 1, 2].find((v) => most / v <= 5.5) ?? 5, top = most * 1.04;
+  const y = (v) => H - 1 - (v / top) * (H - 10), col = W / 7, axis = $("#axis"), A = axis.clientWidth;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`), axis.setAttribute("viewBox", `0 0 ${A} ${H}`);
+  svg.replaceChildren(), axis.replaceChildren();
+  el("rect", { x: state.day * col, y: 0, width: col, height: H, class: "col-on" }, svg);
+  for (let v = 0; v <= top; v += step) {
+    el("line", { x1: 0, x2: W, y1: y(v), y2: y(v), class: v ? "grid" : "base" }, svg);
+    if (y(v) > 8) el("text", { x: A - 6, y: Math.min(H - 2, y(v) + 4), "text-anchor": "end" }, axis).textContent = +v.toFixed(1);
+  }
+  days.forEach((d, k) => {
+    const x = k * col, bar = Math.min(56, col * 0.42), at = x + col / 2;
+    el("rect", { x: x + col * 0.1, width: col * 0.8, y: y(fc[k][2]), height: y(fc[k][0]) - y(fc[k][2]), class: "band" }, svg);
+    if (d.sales != null) el("rect", { x: at - bar / 2, width: bar, y: y(d.sales), height: H - 1 - y(d.sales), class: "sold" }, svg);
+    if (d.lost > 0) el("rect", { x: at - bar / 2 + 0.75, width: bar - 1.5, y: y(d.sales + d.lost), height: y(d.sales) - y(d.sales + d.lost), class: "lost" }, svg);
+    el("line", { x1: x + col * 0.1, x2: x + col * 0.9, y1: y(orders[k]), y2: y(orders[k]), class: "order" }, svg);
   });
-  const v = verdict(week.days, fc, state.share);
-  $("#verdict").innerHTML = `This week <b>${fmt(v.over)}</b> left over, <b>${fmt(v.short)}</b> short, against an estimated demand of ${fmt(v.demand)}${v.skipped ? `. ${v.skipped} day${v.skipped > 1 ? "s" : ""} left out: too little stock to estimate demand` : ""}.`;
-  $("#share").value = state.share * 100;
-  $("#share-now").textContent = `${+(state.share * 10).toFixed(1)} day${state.share === 0.1 ? "" : "s"} in 10`;
+  const hatch = el("pattern", { id: "hatch", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" }, el("defs", {}, svg));
+  el("rect", { width: 6, height: 6, fill: "#fff" }, hatch), el("rect", { width: 2, height: 6, class: "hatch" }, hatch);
 }
-
-/** Drag a red rail up or down: the other days follow at the same share. */
-$("#bays").addEventListener("pointerdown", (e) => {
-  const rail = e.target.closest(".rail");
-  if (!rail) return;
-  e.preventDefault();
-  const bays = $("#bays"), q = week.s.fc[state.model][state.origin][[...bays.children].indexOf(rail.parentElement)];
-  const move = (ev) => {
-    const want = (bays.getBoundingClientRect().bottom - ev.clientY - 3) / week.tall(1);
-    let best = 0.1;
-    for (let s = 10; s <= 90; s += 1) if (Math.abs(orderAt(q, s / 100) - want) < Math.abs(orderAt(q, best) - want)) best = s / 100;
-    state.share = best;
-    setOrders();
-  };
-  const end = () => (bays.classList.remove("dragging"), removeEventListener("pointermove", move), removeEventListener("pointerup", end), removeEventListener("pointercancel", end));
-  bays.classList.add("dragging");
-  addEventListener("pointermove", move);
-  addEventListener("pointerup", end);
-  addEventListener("pointercancel", end);
+$("#plot").addEventListener("click", (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  state.day = Math.min(6, Math.floor(((e.clientX - r.left) / r.width) * 7));
+  drawDays();
 });
 
-/* ---------- the clock ---------- */
-
-const SETTLED = CLOSE + 3; // past closing, so that the last sales are counted and the last fruit has landed
-let running = 0;
-function setTime(clock) {
-  const t = Math.min(CLOSE, clock);
-  state.time = clock;
-  $("#time").value = t;
-  $("#time-now").textContent = `${Math.floor(t)}:${String(Math.floor((t % 1) * 60)).padStart(2, "0")}`;
-  redraw();
-}
-function run(seconds = 5) {
-  cancelAnimationFrame(running);
-  if (calm.matches) return setTime(SETTLED);
-  const began = performance.now();
-  const step = (now) => {
-    const t = Math.min(SETTLED, OPEN + (Math.max(0, now - began) / (seconds * 1000)) * (CLOSE - OPEN));
-    setTime(t);
-    if (t < SETTLED) running = requestAnimationFrame(step);
-  };
-  running = requestAnimationFrame(step);
-}
-
-/* ---------- product, week, model ---------- */
-
-function buildControls() {
-  const { meta, series } = state.data;
-  $("#goods").append(
-    ...series.map((s) => {
-      const b = document.createElement("button"), out = s.stockout.filter((x) => x > 0).length;
-      b.type = "button";
-      b.setAttribute("role", "radio");
-      b.dataset.sid = s.id;
-      b.dataset.name = `Store ${s.store}, product ${s.product}: ran out on ${out} of ${s.stockout.filter((x) => x != null).length} days`;
-      b.setAttribute("aria-label", b.dataset.name);
-      b.append(fruit(looks(s.id), 96));
-      b.addEventListener("click", () => choose(s.id));
-      b.addEventListener("pointerenter", () => ($("#goods-name").textContent = b.dataset.name));
-      b.addEventListener("pointerleave", () => name());
-      return b;
-    }),
-  );
-  $("#goods").addEventListener("keydown", (e) => {
-    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (!by) return;
-    e.preventDefault();
-    const i = series.findIndex((s) => s.id === state.sid);
-    choose(series[(i + by + series.length) % series.length].id);
-    $("#goods [aria-checked=true]").focus();
+/** Units per hour of the chosen day; the estimate is spread evenly over the empty hours. */
+function drawHours(day) {
+  $("#says").textContent = describe(day);
+  const svg = $("#hours"), W = svg.clientWidth, H = svg.clientHeight;
+  svg.replaceChildren();
+  if (!W || !H || day.sales == null) return;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const at = Array.from({ length: 25 }, (_, h) => stateAt(day, h)), per = at.slice(1).map((s, h) => ({ sold: s.sold - at[h].sold, lost: s.lost - at[h].lost }));
+  const top = Math.max(...per.map((p) => p.sold + p.lost), 0.01), foot = 20, y = (v) => H - foot - (v / top) * (H - foot - 4), w = W / 24, out = outHours(day.status);
+  for (const [a, b] of runs(out)) el("rect", { x: a * w, width: (b - a) * w, y: 0, height: H - foot, class: "empty" }, svg);
+  per.forEach((p, h) => {
+    if (p.sold > 0) el("rect", { x: h * w + 1.5, width: w - 3, y: y(p.sold), height: H - foot - y(p.sold), class: "sold" }, svg);
+    if (p.lost > 0) el("rect", { x: h * w + 2, width: w - 4, y: y(p.sold + p.lost), height: y(p.sold) - y(p.sold + p.lost), class: "lost" }, svg);
+    if (h && h % (w < 20 ? 6 : 2) === 0) el("text", { x: h * w, y: H - 5, "text-anchor": "middle" }, svg).textContent = `${h}:00`;
   });
-  for (const [key, label] of Object.entries(meta.models)) $("#model").add(new Option(label, key));
-  $("#model").addEventListener("change", (e) => ((state.model = e.target.value), setOrders()));
-  $("#share").addEventListener("input", (e) => ((state.share = e.target.value / 100), setOrders()));
-  $("#time").addEventListener("input", (e) => (cancelAnimationFrame(running), setTime(+e.target.value >= CLOSE ? SETTLED : +e.target.value)));
-  $("#play").addEventListener("click", () => run());
-  $("#weeks").append(
-    ...meta.origins.map((o) => {
-      const b = document.createElement("button"), first = new Date(Date.parse(o) + DAY);
-      b.type = "button";
-      b.dataset.origin = o;
-      b.innerHTML = `<span>${dshort(first)}</span>`;
-      b.setAttribute("aria-label", `Week from ${say(first, { weekday: "long", day: "numeric", month: "long" })}`);
-      b.addEventListener("click", () => ((state.origin = o), show(2.2)));
-      return b;
-    }),
-  );
-}
-
-function name() {
-  $("#goods-name").textContent = $(`#goods [data-sid="${state.sid}"]`).dataset.name;
-}
-function choose(sid) {
-  state.sid = sid;
-  show(2.2);
-}
-function show(seconds) {
-  for (const b of $("#goods").children) {
-    b.setAttribute("aria-checked", b.dataset.sid === state.sid);
-    b.tabIndex = b.dataset.sid === state.sid ? 0 : -1;
-  }
-  for (const b of $("#weeks").children) b.setAttribute("aria-pressed", b.dataset.origin === state.origin);
-  name();
-  pickWeek();
-  drawSeason();
-  run(seconds);
+  el("line", { x1: 0, x2: W, y1: H - foot, y2: H - foot, class: "base" }, svg);
 }
 
 /** All days of the series, small, with the nine forecast weeks to choose from. */
 function drawSeason() {
-  const s = current(), svg = $("#season"), n = s.sales.length, H = 62;
+  const s = current(), svg = $("#season"), n = s.sales.length, H = 60, ran = s.stockout.filter((x) => x > 0).length;
+  $("#product").textContent = title(s);
+  $("#product-sum").textContent = `ran out on ${ran} of ${s.stockout.filter((x) => x != null).length} days`;
   svg.setAttribute("viewBox", `0 0 ${n * 10} ${H}`);
   svg.setAttribute("preserveAspectRatio", "none");
   svg.replaceChildren();
   const top = Math.max(...s.sales.map((v, i) => (v ?? 0) + (s.lost[i] ?? 0))), y = (v) => (v / top) * (H - 2);
   s.sales.forEach((v, i) => {
     if (v == null) return;
-    el("rect", { x: i * 10 + 1, y: H - y(v), width: 8, height: y(v), fill: looks(s.id)[0] }, svg);
-    if (s.lost[i] > 0) el("rect", { x: i * 10 + 1, y: H - y(v + s.lost[i]), width: 8, height: y(s.lost[i]), class: "gone" }, svg);
+    el("rect", { x: i * 10 + 1.5, y: H - y(v), width: 7, height: y(v), class: "sold" }, svg);
+    if (s.lost[i] > 0) el("rect", { x: i * 10 + 1.5, y: H - y(v + s.lost[i]), width: 7, height: y(s.lost[i]), class: "gone" }, svg);
   });
   for (const b of $("#weeks").children) {
-    const at = originIndex(s, b.dataset.origin) + 1;
-    b.style.left = `${(100 * at) / n}%`;
+    b.style.left = `${(100 * (originIndex(s, b.dataset.origin) + 1)) / n}%`;
     b.style.width = `${700 / n}%`;
+    b.setAttribute("aria-pressed", String(b.dataset.origin === state.origin));
   }
 }
+
+/* ---------- the order rule and what it comes to ---------- */
+
+function drawRule() {
+  const v = outcome(current());
+  const part = (name, value, cls = "") => html("div", { className: cls }, html("dt", { textContent: name }), html("dd", { textContent: value }));
+  $("#verdict").replaceChildren(part("Left over", fmt(v.over)), part("Short", fmt(v.short), "is-short"), part("Demand, estimated", fmt(v.demand)));
+  $("#skipped").textContent = v.skipped ? `${v.skipped} day${v.skipped > 1 ? "s" : ""} not counted: the shelf was empty too long to estimate demand.` : "All seven days counted.";
+  $("#share").value = Math.round(state.share * 100);
+  $("#share-now").textContent = `${+(state.share * 10).toFixed(1)} day${state.share === 0.1 ? "" : "s"} in 10`;
+  const all = Object.keys(state.data.meta.models).map((m) => [m, state.data.series.map((s) => outcome(s, m)).reduce((a, r) => ({ over: a.over + r.over, short: a.short + r.short }))]);
+  for (const [m, r] of all) {
+    const tr = $(`#models tr[data-model="${m}"]`);
+    $("input", tr).checked = m === state.model;
+    tr.classList.toggle("is-on", m === state.model);
+    $(".left", tr).textContent = fmt(r.over, 1);
+    $(".short", tr).textContent = fmt(r.short, 1);
+  }
+}
+function buildControls() {
+  const { meta } = state.data;
+  $("#models").append(...Object.entries(meta.models).map(([key, label]) => {
+    const input = html("input", { type: "radio", name: "model", value: key });
+    input.addEventListener("change", () => ((state.model = key), update()));
+    const tr = html("tr", {}, html("td", {}, html("label", {}, input, html("span", { textContent: label }))), html("td", { className: "num left" }), html("td", { className: "num short" }));
+    tr.dataset.model = key;
+    return tr;
+  }));
+  $("#share").addEventListener("input", (e) => ((state.share = e.target.value / 100), update()));
+  $("#weeks").append(...meta.origins.map((o) => {
+    const first = new Date(Date.parse(o) + DAY), b = html("button", { type: "button" }, html("span", { textContent: dshort(first) }));
+    b.dataset.origin = o;
+    b.setAttribute("aria-label", `${dshort(first)}, the week from ${say(first, { weekday: "long", day: "numeric", month: "long" })}`);
+    b.addEventListener("click", () => ((state.origin = o), drawGoods(), pickDay(), draw()));
+    return b;
+  }));
+  $("#csv").addEventListener("click", () => {
+    const lines = [["store", "product", "date", "order", "forecast_low", "forecast_mid", "forecast_high"]];
+    for (const s of state.data.series) weekOf(s).forEach((d, k) => {
+      const q = s.fc[state.model][state.origin][k];
+      lines.push([s.store, s.product, d.date.toISOString().slice(0, 10), orderAt(q, state.share).toFixed(3), ...q]);
+    });
+    const a = html("a", { href: URL.createObjectURL(new Blob([lines.map((l) => l.join(",")).join("\r\n") + "\r\n"], { type: "text/csv" })), download: `orders-${new Date(Date.parse(state.origin) + DAY).toISOString().slice(0, 10)}.csv` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+}
+const update = () => (fillGoods(), drawDays(), drawRule());
+const draw = () => (drawSeason(), update());
 
 /* ---------- results ---------- */
 
@@ -332,7 +267,7 @@ function drawTable() {
   const lo = Math.min(...all.map((v) => v[1]));
   const hi = Math.max(...all.map((v) => v[2]));
   const span = [Math.floor(lo * 50) / 50, Math.ceil(hi * 50) / 50];
-  const sx = (v) => 6 + ((v - span[0]) / (span[1] - span[0])) * 168;
+  const sx = (v) => ((v - span[0]) / (span[1] - span[0])).toFixed(4);
   const best = rows.reduce((a, r) => (r[sub].WQL[0] < a[sub].WQL[0] ? r : a));
   const body = $("#score-table tbody");
   body.replaceChildren();
@@ -350,7 +285,7 @@ function drawTable() {
       if (r === best) tr.className = "best";
       const [w, wl, wh] = s.WQL;
       tr.innerHTML = `<td>${r.label}</td><td class="num">${w.toFixed(3)}<span class="ci">${wl.toFixed(3)}–${wh.toFixed(3)}</span></td>
-        <td class="forest-cell"><svg class="forest" viewBox="0 0 180 16" aria-hidden="true"><line x1="${sx(wl)}" x2="${sx(wh)}" y1="8" y2="8"/><circle cx="${sx(w)}" cy="8" r="3.5"/></svg><span class="sr">${wl.toFixed(3)} to ${wh.toFixed(3)}</span></td>
+        <td class="forest-cell"><span class="forest" style="--lo:${sx(wl)}; --v:${sx(w)}; --hi:${sx(wh)}" aria-hidden="true"></span><span class="sr">${wl.toFixed(3)} to ${wh.toFixed(3)}</span></td>
         <td class="num">${s.WAPE[0].toFixed(3)}</td><td class="num">${pct(s.bias[0])}</td><td class="num">${pct(s.coverage80[0], 0, false)}</td>`;
     }
   }
@@ -374,20 +309,20 @@ function drawAlpha() {
   const y = (v) => m.t + (1 - (v - lo) / (hi - lo)) * (H - m.t - m.b);
   const ax = el("g", { class: "ax" }, svg);
   for (let t = lo; t <= hi + 1e-9; t += 0.01) {
-    el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: "var(--rule)" }, svg);
+    el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: "var(--line)" }, svg);
     el("text", { x: m.l - 6, y: y(t) + 3.5, "text-anchor": "end" }, ax).textContent = t.toFixed(2);
   }
   for (const a of [0, 0.25, 0.5, 0.75, 1]) el("text", { x: x(a), y: H - 16, "text-anchor": "middle" }, ax).textContent = a === 0 ? "0" : a === 1 ? "all" : a;
   el("text", { class: "lbl", x: x(0.5), y: H - 2, "text-anchor": "middle" }, svg).textContent = "share of lost sales added";
   el("text", { class: "lbl", x: 2, y: 9 }, svg).textContent = "WQL on in-stock days, lower is better";
-  el("line", { x1: x(0.25), x2: x(0.25), y1: m.t, y2: H - m.b, stroke: "var(--tomato)", "stroke-dasharray": "3 3" }, svg);
-  const names = { "chronos3-small": ["Chronos-3 small", "var(--tomato)"], "timesfm2.5": ["TimesFM 2.5", "var(--ink)"] };
+  el("line", { x1: x(0.25), x2: x(0.25), y1: m.t, y2: H - m.b, stroke: "var(--order)", "stroke-dasharray": "3 3" }, svg);
+  const names = { "chronos3-small": ["Chronos-3 small", "var(--order)"], "timesfm2.5": ["TimesFM 2.5", "var(--ink)"] };
   for (const [k, pts] of Object.entries(g)) {
     const [name, col] = names[k];
     el("path", { d: pts.map((p, i) => `${i ? "L" : "M"}${x(p.alpha)},${y(p.WQL)}`).join(""), fill: "none", stroke: col, "stroke-width": 2 }, svg);
     for (const p of pts) el("circle", { cx: x(p.alpha), cy: y(p.WQL), r: p.alpha === 0.25 ? 4 : 2.6, fill: p.alpha === 0.25 ? col : "#fff", stroke: col, "stroke-width": 1.6 }, svg);
     const last = pts[pts.length - 1];
-    const t = el("text", { x: x(1) + 6, y: y(last.WQL) + 4, fill: col, "font-size": 11, "font-weight": 600 }, svg);
+    const t = el("text", { x: x(1) + 6, y: y(last.WQL) + 4, fill: col, "font-size": 13, "font-weight": 600 }, svg);
     t.textContent = name.split(" ")[0];
   }
   $("#alpha-desc").textContent =
@@ -399,7 +334,7 @@ function fillFacts() {
   const sc = state.scores;
   const by = Object.fromEntries(sc.table.map((r) => [r.key, r]));
   const st = "fully stocked days";
-  const set = (k, v) => ($(`[data-k="${k}"]`).textContent = v);
+  const set = (k, v) => document.querySelectorAll(`[data-k="${k}"]`).forEach((n) => (n.textContent = v));
   set("bias0", pct(by["chronos3-small"][st].bias[0]));
   set("bias1", pct(by["chronos3-small+latent0.25"][st].bias[0]));
   set("wql0", by["chronos3-small"][st].WQL[0].toFixed(3));
@@ -408,25 +343,40 @@ function fillFacts() {
   set("wqlci", `paired difference ${signed(d[0])}, 95% CI ${signed(d[1])} to ${signed(d[2])}`);
   const raw = ["chronos3-small", "chronos3-base", "chronos2", "timesfm2.5"].map((k) => by[k]["all days"].WQL[0]);
   set("vsnaive", pct(Math.min(...raw) / by.snaive["all days"].WQL[0] - 1, 0));
-  const rawBias = ["chronos3-small", "chronos3-base", "chronos2", "timesfm2.5"].map((k) => -by[k][st].bias[0] * 100);
-  set("lede-under", `${Math.min(...rawBias).toFixed(1)} to ${Math.max(...rawBias).toFixed(1)}%`);
-  const rec = ["chronos3-small", "timesfm2.5"];
-  set("lede-bias", `about ${Math.round(Math.max(...rec.map((k) => Math.abs(by[k + "+latent0.25"][st].bias[0] * 100))))}%`);
-  const rel = rec.map((k) => -sc.recovery[k][st].WQL[0] / by[k][st].WQL[0]);
-  set("lede-wql", `${(100 * Math.min(...rel)).toFixed(1)} to ${(100 * Math.max(...rel)).toFixed(1)}%`);
   set("mincover", pct(sc.method.min_cover, 0, false));
   const full = ["chronos3-base", "timesfm2.5"].map((k) => [by[k][st].bias[0], by[k + "+latent"][st].bias[0]]);
   $("#alpha-note").textContent =
     `Adding all of it overshoots: on in-stock days the bias of Chronos-3 base goes from ${pct(full[0][0])} to ${pct(full[0][1])}, and of TimesFM 2.5 from ${pct(full[1][0])} to ${pct(full[1][1])}.`;
 }
 
+/* ---------- views ---------- */
+
+const tabs = [...document.querySelectorAll("[role=tab]")];
+function show(id) {
+  if (!tabs.some((t) => t.hash === `#${id}`)) id = "orders";
+  for (const t of tabs) {
+    const on = t.hash === `#${id}`;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    $(t.hash).hidden = !on;
+  }
+}
+for (const t of tabs) t.addEventListener("click", (e) => (e.preventDefault(), history.replaceState(null, "", t.hash), show(t.hash.slice(1))));
+$(".tabs").addEventListener("keydown", (e) => {
+  const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!by) return;
+  e.preventDefault();
+  const next = tabs[(tabs.indexOf(document.activeElement) + by + tabs.length) % tabs.length];
+  next.focus();
+  next.click();
+});
+addEventListener("hashchange", () => show(location.hash.slice(1)));
+
 /* ---------- start ---------- */
 
 async function start() {
   const [data, scores] = await Promise.all(["series", "scores"].map((f) => fetch(`data/${f}.json`).then((r) => r.json())));
-  state.data = data;
-  state.scores = scores;
-  state.model = Object.keys(data.meta.models)[0];
+  Object.assign(state, { data, scores, model: Object.keys(data.meta.models)[0] });
   buildControls();
   // open on the week with the largest estimated loss relative to its sales, so the first view shows the point
   let best = 0;
@@ -441,24 +391,28 @@ async function start() {
   drawTable();
   drawAlpha();
   fillFacts();
-  for (const b of document.querySelectorAll("#subset-seg button"))
-    b.addEventListener("click", () => {
-      state.subset = b.dataset.subset;
-      for (const o of document.querySelectorAll("#subset-seg button")) o.setAttribute("aria-checked", o === b);
-      drawTable();
-    });
+  const seg = [...document.querySelectorAll("#subset-seg button")];
+  for (const b of seg) b.addEventListener("click", () => {
+    state.subset = b.dataset.subset;
+    for (const o of seg) o.setAttribute("aria-checked", String(o === b)), (o.tabIndex = o === b ? 0 : -1);
+    drawTable();
+  });
   $("#subset-seg").addEventListener("keydown", (e) => {
     if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
-    const bs = [...document.querySelectorAll("#subset-seg button")];
-    const other = bs.find((b) => b.getAttribute("aria-checked") !== "true");
+    const other = seg.find((b) => b.getAttribute("aria-checked") !== "true");
     other.click();
     other.focus();
   });
-  show(5);
-  new ResizeObserver(measure).observe(canvas);
+  drawGoods();
+  pickDay();
+  show(location.hash.slice(1));
+  draw();
+  $("#goods .is-on").scrollIntoView({ block: "nearest" });
+  new ResizeObserver(drawDays).observe($(".week"));
+  document.documentElement.dataset.ready = "true";
 }
 
 start().catch((e) => {
-  $("#says").textContent = "The data could not be loaded.";
+  $("#says").textContent = "The data could not be loaded. Reload the page to try again.";
   console.error(e);
 });

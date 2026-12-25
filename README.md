@@ -2,9 +2,9 @@
 
 Seven-day probabilistic forecasts of daily sales for fresh products, and what changes when the models are told about the sales lost to empty shelves.
 
-**Live results page:** https://tranlynhathao.github.io/Fresh-Demand-Forecasting/
+**Live page:** https://tranlynhathao.github.io/Fresh-Demand-Forecasting/
 
-<p align="center"><a href="https://tranlynhathao.github.io/Fresh-Demand-Forecasting/"><img src="docs/img/demo.png" width="830" alt="The results page: seven bays of a fridge, one per day from 26 May to 1 June. Yellow fruit shows what was sold, dashed outlines what would have sold after the shelf ran empty. Five bays are dark because they ran out, two are lit. A red rail across each bay marks the forecast order, and yellow signs give the day's sales and the hours without stock."></a></p>
+<p align="center"><a href="https://tranlynhathao.github.io/Fresh-Demand-Forecasting/"><img src="docs/img/demo.png" width="830" alt="The page as an order tool. On the left, 18 products with the hours their shelf was empty and what an order would have left over or short. In the middle, one product from 26 May to 1 June: forecast, order, recorded sales and hatched lost sales for each day, the same figures as a table, and one day hour by hour. On the right, the order rule, the result for the week, and five forecasts compared."></a></p>
 
 When a product sells out at three in the afternoon, the sales record says demand stopped at three. A model trained on that record learns to forecast too little.
 
@@ -71,8 +71,8 @@ uv run python -m freshcast.export --data data/lt/data --runs runs/full --validat
 ```
 
 - **On Modal.** `jobs/modal_backtest.py` runs the same commands on Modal, one container per job: T4 GPUs for the pretrained models and a CPU container for LightGBM. The whole study took about 90 T4-minutes.
-- **The page.** It is static: `web/` reads `web/data/*.json` and needs no build step (`python -m http.server -d web`). Run the week, drag a red rail to order more or less, and compare what each forecast would have left over or short.
-- **Tests.** `uv run pytest` covers the metrics, the recovery of lost sales, calendar gaps and the baselines. `node --test tests/shelf.test.mjs` checks the shelf against the published data, and `node tests/page.mjs` drives the page in a browser (needs Playwright).
+- **The page.** It is static: `web/` reads `web/data/*.json` and needs no build step (`python -m http.server -d web`). Choose a product and a week, set how many days in ten the stock should last, and compare what each forecast would have left over or short; the week's orders are saved as CSV.
+- **Tests.** `uv run pytest` covers the metrics, the recovery of lost sales, calendar gaps and the baselines. `node --test tests/shelf.test.mjs` checks the arithmetic of a day against the published data, and `node tests/page.mjs` drives the page in a browser (needs Playwright).
 
 ## Layout
 
@@ -84,7 +84,7 @@ uv run python -m freshcast.export --data data/lt/data --runs runs/full --validat
 | `src/freshcast/backtest.py` | Rolling-origin backtest, test and validation origins |
 | `src/freshcast/metrics.py`, `report.py` | WQL, WAPE, MASE, bias and coverage, bootstrap and paired intervals |
 | `src/freshcast/export.py` | The JSON the results page reads |
-| `web/` | The results page; `web/shelf.js` holds the arithmetic of the shelf |
+| `web/` | The results page; `web/shelf.js` holds the arithmetic of a day and an order |
 | `docs/diagrams/` | Diagram sources (draw.io) and exports |
 
 ## Credits

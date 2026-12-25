@@ -25,115 +25,114 @@ async function open(options = {}) {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.goto(home);
-  await page.locator(".bay").first().waitFor();
+  await page.waitForSelector("[data-ready]");
   return { page, errors, close: () => context.close() };
 }
-const orders = (page) => page.locator(".rail i").allTextContents().then((all) => all.map(Number));
-/** The share of a bay covered with yellow fruit. */
-const filled = (page, bay) =>
-  page.locator("#pile").evaluate((c, k) => {
-    const w = Math.floor(c.width / 7), { data } = c.getContext("2d").getImageData(k * w, 40, w, c.height - 40);
-    let n = 0;
-    for (let i = 0; i < data.length; i += 4) n += data[i] > 200 && data[i + 1] > 150 && data[i + 2] < 90;
-    return n / (data.length / 4);
-  }, bay);
+const row = (page, name) => page.$$eval(`[data-row="${name}"] td`, (all) => all.map((td) => td.textContent));
+const near = (shown, exact, e = 0.0051) => shown.forEach((v, k) => assert.ok(Math.abs(Number(v) - exact[k]) < e, `day ${k}: ${v}, ${exact[k]}`));
+const first = series.find((x) => x.id === "235_530"), from = (Date.parse("2025-05-26") - Date.parse(first.start)) / 86400000;
+const slice = (key) => first[key].slice(from, from + 7);
 
 const tests = {
-  async "each sign shows the recorded sales and the hours without stock"() {
+  async "products, week, hours, rule and comparison are seen together"() {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 2560, height: 1355 }]) {
+      const { page, errors, close } = await open({ viewport });
+      const look = await page.evaluate(() => {
+        const inside = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; };
+        const words = [...document.querySelectorAll("body *")].filter((e) => e.checkVisibility() && !e.children.length && e.textContent.trim() && !e.closest("svg"));
+        return {
+          scrolls: document.documentElement.scrollHeight - innerHeight,
+          hidden: ["#goods tr", "#weeks button", "#days tr", "#plot", "#hours", "#share", "#verdict div", "#models tr", "#csv"].filter((q) => ![...document.querySelectorAll(q)].every(inside)),
+          sizes: [...new Set(words.map((e) => parseFloat(getComputedStyle(e).fontSize)))],
+        };
+      });
+      assert.deepEqual([look.scrolls, look.hidden], [0, []]);
+      assert.ok(Math.max(...look.sizes) <= 20 && look.sizes.length <= 5, `type sizes ${look.sizes}`);
+      assert.equal(await page.locator("#goods tr").count(), series.length);
+      assert.deepEqual(errors, []);
+      await close();
+    }
+  },
+  async "the week shows the recorded sales, the empty hours and the estimate"() {
     const { page, errors, close } = await open();
-    const s = series.find((x) => x.id === "235_530"), first = (Date.parse("2025-05-26") - Date.parse(s.start)) / 86400000;
-    assert.match(await page.locator("#goods-name").textContent(), /Store 235, product 530/);
-    assert.deepEqual(await page.locator(".price b").allTextContents(), s.sales.slice(first, first + 7).map((v) => v.toFixed(1)));
-    assert.deepEqual(await page.locator(".price small").allTextContents(), s.stockout.slice(first, first + 7).map((h) => (h ? `empty ${h} h` : "sold")));
+    assert.equal(await page.textContent("#product"), "Store 235, product 530");
+    near(await row(page, "sold"), slice("sales"));
+    const out = slice("stockout"), lost = slice("lost");
+    assert.deepEqual((await row(page, "stock")).map((t) => t.trim()), out.map((h) => (h ? `empty ${h} h` : "in stock")));
+    assert.deepEqual(await row(page, "lost"), lost.map((v, k) => (v > 0 ? v.toFixed(2) : out[k] ? (v === 0 ? "0.00" : "unknown") : "none")));
+    assert.match(await page.textContent("#says"), /^Tuesday 27 May: 0\.7 sold\. Shelf empty 12:00–22:00\. About 1\.45 more/);
+    await page.click("#days thead th:nth-of-type(4) button");
+    assert.match(await page.textContent("#says"), /^Thursday 29 May: 0\.3 sold\. In stock all day/);
     assert.deepEqual(errors, []);
     await close();
   },
-  async "the clock empties and fills the shelf"() {
+  async "orders follow the rule and the chosen forecast, and the sums add up"() {
     const { page, errors, close } = await open();
-    const set = (v) => page.locator("#time").evaluate((e, x) => ((e.value = x), e.dispatchEvent(new Event("input", { bubbles: true }))), v);
-    await page.waitForTimeout(100);
-    const end = await filled(page, 5);
-    await set(8);
-    await page.waitForTimeout(100);
-    assert.equal(await page.locator("#time-now").textContent(), "8:00");
-    const morning = await filled(page, 5);
-    assert.ok(morning < end / 2, `fewer fruits stand there in the morning: ${morning}, ${end}`);
-    await set(22);
-    await page.waitForTimeout(100);
-    assert.equal(await filled(page, 5), end);
-    assert.deepEqual(errors, []);
-    await close();
-  },
-  async "the week runs by itself until closing and every fruit lands"() {
-    const { page, errors, close } = await open({ reducedMotion: "no-preference" });
-    await page.waitForFunction(() => parseInt(document.querySelector("#time-now").textContent) < 21);
-    await page.waitForFunction(() => document.querySelector("#time-now").textContent === "22:00");
-    await page.waitForTimeout(1600);
-    const still = await open();
-    await still.page.waitForTimeout(150);
-    for (const bay of [0, 1, 4, 5]) assert.ok(Math.abs((await filled(page, bay)) - (await filled(still.page, bay))) < 0.004, `bay ${bay}`);
-    assert.deepEqual(errors, []);
-    await Promise.all([close(), still.close()]);
-  },
-  async "an order follows the slider, a dragged rail and the chosen model"() {
-    const { page, errors, close } = await open();
-    const s = series.find((x) => x.id === "235_530"), week = (m, q) => s.fc[m]["2025-05-25"].map((d) => d[q]);
-    const same = (shown, exact) => shown.forEach((v, k) => assert.ok(Math.abs(v - exact[k]) < 0.0501, `day ${k}: ${v}, ${exact[k]}`));
-    const [own, other] = Object.keys(meta.models);
-    same(await orders(page), week(own, 1));
-    const share = page.locator("#share");
-    await share.focus();
+    const week = (m, q) => first.fc[m]["2025-05-25"].map((d) => d[q]), [own, other] = Object.keys(meta.models);
+    near(await row(page, "order"), week(own, 1));
+    await page.locator("#share").focus();
     await page.keyboard.press("End");
-    same(await orders(page), week(own, 2));
-    assert.equal(await page.locator("#share-now").textContent(), "9 days in 10");
-    await page.locator("#model").selectOption(other);
-    same(await orders(page), week(other, 2));
-    const rail = await page.locator(".rail").nth(3).boundingBox(), before = await orders(page);
-    await page.mouse.move(rail.x + 150, rail.y + 4);
-    await page.mouse.down();
-    await page.mouse.move(rail.x + 150, rail.y + 34, { steps: 4 });
-    await page.mouse.up();
-    const after = await orders(page);
-    after.forEach((v, k) => assert.ok(v < before[k], `day ${k} is ordered lower`));
-    assert.ok(Number(await share.inputValue()) < 90);
+    near(await row(page, "order"), week(own, 2));
+    assert.equal(await page.textContent("#share-now"), "9 days in 10");
+    await page.keyboard.press("Home");
+    near(await row(page, "order"), week(own, 0));
+    await page.check(`#models input[value="${other}"]`);
+    near(await row(page, "order"), week(other, 0));
+    const sums = await page.$$eval("#goods tr", (all) => all.map((tr) => [...tr.cells].slice(2).map((c) => Number(c.textContent))));
+    const shown = await page.$eval("#models .is-on", (tr) => [...tr.cells].slice(1).map((c) => Number(c.textContent)));
+    near(shown, [0, 1].map((k) => sums.reduce((a, r) => a + r[k], 0)), 0.15);
+    const demand = slice("sales").reduce((a, v, k) => a + v + (slice("lost")[k] ?? 0), 0);
+    near([await page.textContent("#verdict div:nth-child(3) dd")], [demand]);
     assert.deepEqual(errors, []);
     await close();
   },
-  async "all products and weeks can be reached by keyboard, and none breaks the page"() {
+  async "another product and another week, and the file of orders"() {
+    const { page, errors, close } = await open({ acceptDownloads: true });
+    await page.click('#goods tr[data-sid="533_484"]');
+    assert.equal(await page.textContent("#product"), "Store 533, product 484");
+    await page.click('#weeks [data-origin="2025-07-13"]');
+    assert.match(await page.textContent("#days thead"), /Mon 14 Jul.*Sun 20 Jul/);
+    const wait = page.waitForEvent("download");
+    await page.click("#csv");
+    const file = await wait, lines = (await readFile(await file.path(), "utf8")).trim().split("\r\n");
+    assert.equal(file.suggestedFilename(), "orders-2025-07-14.csv");
+    assert.equal(lines.length, 1 + 7 * series.length);
+    const s = series[0], q = s.fc[Object.keys(meta.models)[0]]["2025-07-13"][0];
+    assert.deepEqual(lines[1].split(","), [s.store, s.product, "2025-07-14", q[1].toFixed(3), ...q].map(String));
+    // days whose loss cannot be estimated are said to be unknown, not counted as nothing
+    const unknown = series.flatMap((x) => meta.origins.map((o) => [x, o, (Date.parse(o) - Date.parse(x.start)) / 86400000 + 1])).find(([x, , at]) => x.stockout.slice(at, at + 7).some((h, k) => h > 0 && x.lost[at + k] == null));
+    await page.click(`#goods tr[data-sid="${unknown[0].id}"]`);
+    await page.click(`#weeks [data-origin="${unknown[1]}"]`);
+    assert.ok((await row(page, "result")).includes("unknown"));
+    assert.match(await page.textContent("#skipped"), /not counted/);
+    assert.deepEqual(errors, []);
+    await close();
+  },
+  async "the scores and the method have their own views"() {
     const { page, errors, close } = await open();
-    await page.locator("#goods [aria-checked=true]").focus();
-    const seen = new Set();
-    for (const _ of series) {
-      await page.keyboard.press("ArrowRight");
-      seen.add(await page.locator("#goods-name").textContent());
-      assert.equal(await page.locator("#goods [aria-checked=true]").count(), 1);
-    }
-    assert.equal(seen.size, series.length);
-    for (let k = 0; k < meta.origins.length; k += 1) {
-      await page.locator("#weeks button").nth(k).click();
-      assert.equal(await page.locator(".bay").count(), 7);
-      assert.doesNotMatch(await page.locator(".fridge").innerText(), /NaN|undefined|null/);
-    }
-    await page.getByRole("radio", { name: "All days" }).click();
-    assert.match(await page.locator("#subset-note").textContent(), /61,018/);
+    await page.click("#tab-scores");
+    assert.equal(await page.locator("#score-table tbody tr:not(.group)").count(), 12);
+    assert.match(await page.textContent("#score-table .best"), /Chronos-3 small, recovered demand.*0\.203.*−0\.5%/s);
+    await page.click('[data-subset="all days"]');
+    assert.match(await page.textContent("#score-table .best"), /Chronos-3 small.*0\.253/s);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0);
+    await page.keyboard.press("Escape");
+    await page.focus("#tab-scores");
+    await page.keyboard.press("ArrowRight");
+    assert.ok(await page.locator("#method img").isVisible());
     assert.deepEqual(errors, []);
     await close();
   },
-  async "nothing sticks out at any width, and nothing on a sign runs into the price"() {
-    const { page, errors, close } = await open({ viewport: { width: 390, height: 844 } });
-    for (const width of [820, 1110, 1280, 1920, 390]) {
-      await page.setViewportSize({ width, height: 844 });
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
-      const hit = await page.locator(".price").evaluateAll((all) => all.filter((p) => {
-        const [b, tag] = ["b", "small"].map((s) => p.querySelector(s).getBoundingClientRect());
-        return tag.right > b.left + 1 && tag.left < b.right - 1 && tag.bottom > b.top + 1 && tag.top < b.bottom - 1;
-      }).length);
-      assert.equal(hit, 0, `signs at ${width} px`);
+  async "a phone never scrolls sideways"() {
+    for (const width of [390, 320]) {
+      const { page, errors, close } = await open({ viewport: { width, height: 844 } });
+      for (const tab of ["orders", "scores", "method"]) {
+        await page.click(`#tab-${tab}`);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, tab);
+      }
+      assert.deepEqual(errors, []);
+      await close();
     }
-    const out = await page.locator(".price").evaluateAll((all) => all.filter((p) => p.scrollWidth > p.clientWidth + 1 || p.scrollHeight > p.clientHeight + 1).length);
-    assert.equal(out, 0);
-    assert.deepEqual(errors, []);
-    await close();
   },
 };
 
